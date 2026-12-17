@@ -1,0 +1,16 @@
+.env
+.env.*
+.git
+.github
+.venv
+.idea
+.vscode
+**/__pycache__
+**/*.pyc
+.mypy_cache
+.ruff_cache
+.pytest_cache
+.import_linter_cache
+logs
+test
+docker-compose.yml

@@ -1,17 +1,17 @@
-import redis.asyncio as redis
+from redis.asyncio import Redis
+from redis.asyncio.retry import Retry
+from redis.backoff import ExponentialBackoff
+
+from app.core.config import Settings
 
 
-class RedisManager:
-    def __init__(self, url: str):
-        self.url = url
-        self.redis: redis.Redis | None = None
-
-    async def connect(self) -> None:
-        if self.redis is None:
-            self.redis = redis.from_url(self.url, encoding="utf-8", decode_responses=True)
-            await self.redis.ping()
-
-    async def close(self) -> None:
-        if self.redis:
-            await self.redis.aclose()
-            self.redis = None
+def create_redis(settings: Settings) -> Redis:
+    return Redis(
+        host=settings.REDIS_HOST,
+        port=settings.REDIS_PORT,
+        password=settings.REDIS_PASSWORD.get_secret_value(),
+        decode_responses=True,
+        socket_timeout=2,
+        socket_connect_timeout=2,
+        retry=Retry(ExponentialBackoff(cap=0.2, base=0.05), retries=2),
+    )

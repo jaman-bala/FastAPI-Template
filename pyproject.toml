@@ -1,27 +1,98 @@
 [project]
 name = "fastapi-template"
 version = "0.1.0"
-description = "Add your description here"
+description = "Шаблон бэкенда на FastAPI: чистая архитектура, PostgreSQL, Redis, Alembic, SeaweedFS (S3)"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
-    "alembic>=1.18.4",
-    "fastapi>=0.136.1",
-    "inflect>=7.5.0",
-    "pydantic>=2.13.3",
-    "pydantic-settings>=2.14.0",
-    "redis>=7.4.0",
-    "ruff>=0.15.12",
-    "uvicorn>=0.46.0",
-    "PyJWT>=2.8.0",
-    "passlib>=1.7.4",
-    "pillow>=11.3.0",
-    "prometheus-client>=0.23.1",
-    "asyncpg>=0.30.0",
-    "pytest>=8.0.0",
-    "pytest-asyncio>=0.23.0",
-    "httpx>=0.27.0",
-    "bcrypt>=3.2.0,<5.0.0",
+    "aiobotocore>=3.10.0",
+    "alembic>=1.20.1",
+    "asyncpg>=0.32.0",
+    "email-validator>=2.4.0",
+    "fastapi>=0.168.1",
+    "httpx>=0.29.0",
+    "phonenumberslite>=9.0.45",
+    "pillow>=13.0.0",
+    "pwdlib[argon2]>=0.4.2",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "PyJWT>=2.15.1",
+    "redis>=8.2.1",
+    "scalar-fastapi>=1.14.1",
+    "sqlalchemy[asyncio]>=2.1.10",
+    "structlog>=26.1.0",
+    "typer>=0.29.4",
+    "uvicorn>=0.58.0",
+]
+
+[dependency-groups]
+dev = [
+    "import-linter>=2.17",
+    "mypy>=2.5.0",
     "pre-commit>=4.5.1",
-    "aioboto3>=13.0.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.7",
+    "testcontainers[postgres,redis]>=4.15.0",
+    "types-aiobotocore[s3]>=3.10.0",
+]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC", "S", "SIM", "RUF"]
+# Тексты и комментарии на русском: кириллица не ошибка
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.per-file-ignores]
+# В тестах assert и фиктивные пароли — норма
+"test/**" = ["S101", "S105", "S106"]
+# Хук ruff в alembic.ini удалил бы op и sa из пустой миграции, которую ещё не дописали
+"alembic/versions/**" = ["F401"]
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+files = ["app", "test"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["test"]
+# Проект не устанавливается как пакет: без этого тесты не найдут app
+pythonpath = ["."]
+
+[tool.importlinter]
+root_package = "app"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Слои приложения"
+type = "layers"
+layers = [
+    "app.main | app.cli",
+    "app.api",
+    "app.schemas",
+    "app.repositories | app.infrastructure",
+    "app.services",
+    "app.domain",
+    "app.core",
+]
+
+[[tool.importlinter.contracts]]
+name = "Сервисы и домен не зависят от фреймворков и инфраструктуры"
+type = "forbidden"
+source_modules = ["app.services", "app.domain"]
+forbidden_modules = [
+    "fastapi",
+    "starlette",
+    "redis",
+    "httpx",
+    "jwt",
+    "aiobotocore",
+    "PIL",
+    "pwdlib",
 ]

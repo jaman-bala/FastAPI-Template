@@ -1,9 +1,69 @@
-# Локальная инфраструктура для разработки.
+# Локальная инфраструктура для разработки. Значения берутся из .env (cp .env.example .env).
+# Все порты слушают только 127.0.0.1.
+# docker compose up -d поднимает только PostgreSQL и Redis. Профили (COMPOSE_PROFILES в .env
+# или --profile): files — SeaweedFS, app — миграции и приложение в контейнере.
 # Ключи в docker/seaweedfs/s3.json — только для dev, в PROD заменить.
+
+# Общее для migrate и app: адреса сервисов внутри docker-сети вместо localhost из .env
+x-app: &app
+  build: .
+  profiles: ["app"]
+  env_file: .env
+  environment:
+    POSTGRES_HOST: postgres
+    POSTGRES_PORT: "5432"
+    REDIS_HOST: redis
+    REDIS_PORT: "6379"
+    SEAWEEDFS_S3_ENDPOINT: http://seaweedfs:8333
+
 services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is not set}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is not set}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      # Образ PostgreSQL 18 ждёт том в /var/lib/postgresql, а не в .../data
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      # -h: при первом запуске образ поднимает временный сервер только на сокете
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:8-alpine
+    # noeviction: в Redis будут жить сессии, вытеснять их молча нельзя
+    command:
+      - redis-server
+      - --requirepass
+      - ${REDIS_PASSWORD:?REDIS_PASSWORD is not set}
+      - --appendonly
+      - "yes"
+      - --maxmemory-policy
+      - noeviction
+    environment:
+      # redis-cli берёт пароль отсюда: в командной строке healthcheck его нет
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?REDIS_PASSWORD is not set}
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
   seaweedfs:
     image: chrislusf/seaweedfs:4.52
-    container_name: seaweedfs_fastapi
+    profiles: ["files"]
     # master + volume + filer + S3-шлюз в одном процессе;
     # -s3.iam=false — встроенный IAM/STS API не используется (ключи в s3.json)
     command: >
@@ -19,9 +79,9 @@ services:
       -s3.iam=false
       -s3.config=/etc/seaweedfs/s3.json
     ports:
-      - "8333:8333" # S3 API (SEAWEEDFS_S3_ENDPOINT)
-      - "9333:9333" # master UI
-      - "8888:8888" # filer UI
+      - "127.0.0.1:${SEAWEEDFS_S3_PORT:-8333}:8333" # S3 API (SEAWEEDFS_S3_ENDPOINT)
+      - "127.0.0.1:${SEAWEEDFS_MASTER_PORT:-9333}:9333" # master UI
+      - "127.0.0.1:${SEAWEEDFS_FILER_PORT:-8888}:8888" # filer UI
     volumes:
       - seaweedfs_data:/data
       - ./docker/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
@@ -35,6 +95,7 @@ services:
   # Одноразово создаёт бакет SEAWEEDFS_BUCKET_NAME (по умолчанию avatars)
   seaweedfs-init:
     image: chrislusf/seaweedfs:4.52
+    profiles: ["files"]
     depends_on:
       seaweedfs:
         condition: service_healthy
@@ -48,5 +109,27 @@ services:
       SEAWEEDFS_BUCKET_NAME: ${SEAWEEDFS_BUCKET_NAME:-avatars}
     restart: "no"
 
+  # Одноразово применяет миграции; app стартует только после успешного завершения
+  migrate:
+    <<: *app
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  app:
+    <<: *app
+    ports:
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
+  postgres_data:
+  redis_data:
   seaweedfs_data:

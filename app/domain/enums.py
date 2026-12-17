@@ -1,18 +1,14 @@
-from enum import Enum
+from enum import StrEnum
 
 
-class UserRole(str, Enum):
+class UserRole(StrEnum):
     SUPERUSER = "superuser"
     ADMIN = "admin"
     USER = "user"
 
 
-class Permission(str, Enum):
+class Permission(StrEnum):
     USERS_VIEW = "users:view"
+    USERS_CREATE = "users:create"
     USERS_EDIT = "users:edit"
-    USERS_DELETE = "users:delete"
-
-    # Права для контента (например, книг или постов)
-    ITEMS_CREATE = "items:create"
-    ITEMS_EDIT = "items:edit"
-    ITEMS_DELETE = "items:delete"
+    USERS_MANAGE_ROLES = "users:manage_roles"

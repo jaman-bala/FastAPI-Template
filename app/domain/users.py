@@ -1,19 +1,35 @@
-from __future__ import annotations
-
-from sqlalchemy import String
+from sqlalchemy import CheckConstraint, Enum, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.domain.base import Base
+from app.domain.enums import UserRole
 
 
 class User(Base):
-    first_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    last_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    middle_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("phone IS NOT NULL OR email IS NOT NULL", name="login_present"),
+    )
 
-    email: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    phone: Mapped[str | None] = mapped_column(String(100), unique=True, index=True)
-    hashed_password: Mapped[str | None] = mapped_column(String(255))
+    first_name: Mapped[str | None] = mapped_column(String(100))
+    last_name: Mapped[str | None] = mapped_column(String(100))
+    middle_name: Mapped[str | None] = mapped_column(String(100))
 
-    photo: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    role: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(320), unique=True)
+    # E.164: "+" и до 15 цифр
+    phone: Mapped[str | None] = mapped_column(String(16), unique=True)
+    hashed_password: Mapped[str] = mapped_column(String(255))
+
+    photo: Mapped[str | None] = mapped_column(String(255))
+    role: Mapped[UserRole] = mapped_column(
+        Enum(
+            UserRole,
+            native_enum=False,
+            create_constraint=True,
+            name="user_role",
+            length=20,
+            # В БД хранится значение ("user"), а не имя члена ("USER")
+            values_callable=lambda enum: [member.value for member in enum],
+        ),
+        server_default=UserRole.USER.value,
+    )

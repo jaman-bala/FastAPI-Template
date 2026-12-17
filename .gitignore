@@ -1,5 +1,6 @@
 .idea
 CLAUDE.md
+logs/
 
 .ipynb_checkpoints
 .mypy_cache
