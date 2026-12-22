@@ -31,7 +31,7 @@ class NoteService:
         self._notes = notes
 
     async def create(self, owner: User, new_note: NewNote) -> Note:
-        note = await self._notes.add(
+        note = await self._notes.save(
             Note(owner_id=owner.id, title=new_note.title, body=new_note.body)
         )
         logger.info("note_created", user_id=str(owner.id), note_id=str(note.id))

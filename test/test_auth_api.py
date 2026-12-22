@@ -8,6 +8,7 @@ from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.dependencies import CurrentUser
+from app.core.config import Settings
 from app.domain.users import User
 
 OTHER_PHONE = "+996700000002"
@@ -278,6 +279,19 @@ async def test_logout_all_kills_only_own_sessions(
         assert (await _refresh(client, tokens["refresh_token"])).status_code == 401
     assert (await _me(client, other["access_token"])).status_code == 200
     assert (await _refresh(client, other["refresh_token"])).status_code == 200
+
+
+async def test_login_over_session_cap_ends_one_session(
+    client: AsyncClient, user: User, settings: Settings
+) -> None:
+    sessions = [await _tokens(client) for _ in range(settings.MAX_SESSIONS_PER_USER + 1)]
+    # Входы в одну секунду получают одинаковый score, какая из старых сессий уйдёт, не задано;
+    # порядок вытеснения проверяет test/test_session_store.py
+    statuses = [
+        (await _refresh(client, tokens["refresh_token"])).status_code for tokens in sessions
+    ]
+    assert statuses.count(401) == 1
+    assert statuses[-1] == 200
 
 
 @pytest.mark.parametrize("login", [USER_PHONE, UNKNOWN_PHONE, USER_EMAIL, UNKNOWN_EMAIL])

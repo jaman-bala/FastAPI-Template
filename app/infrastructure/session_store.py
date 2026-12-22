@@ -4,12 +4,26 @@ from redis.asyncio import Redis
 
 from app.services.ports import RotationResult
 
+# ARGV: user_id, jti, ttl, sid, max_sessions, session_prefix
+# Сверх лимита удаляются сессии с наименьшим score: rotate пишет туда now + ttl, так что это
+# те, что дольше всех не обновлялись. Удаление идёт до ZADD, поэтому новая сессия не станет
+# жертвой даже при одинаковых score (вход в ту же секунду). Ключи жертв собираются из
+# префикса, как в _REVOKE_ALL
 _CREATE = """
 local now = tonumber(redis.call('TIME')[1])
 local ttl = tonumber(ARGV[3])
+local max_sessions = tonumber(ARGV[5])
+redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', now)
+local excess = redis.call('ZCARD', KEYS[2]) - max_sessions + 1
+if excess > 0 then
+  local victims = redis.call('ZRANGE', KEYS[2], 0, excess - 1)
+  for _, sid in ipairs(victims) do
+    redis.call('DEL', ARGV[6] .. sid)
+    redis.call('ZREM', KEYS[2], sid)
+  end
+end
 redis.call('HSET', KEYS[1], 'user_id', ARGV[1], 'jti', ARGV[2])
 redis.call('EXPIRE', KEYS[1], ttl)
-redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', now)
 redis.call('ZADD', KEYS[2], now + ttl, ARGV[4])
 redis.call('EXPIRE', KEYS[2], ttl)
 """
@@ -66,9 +80,10 @@ def _user_key(user_id: uuid.UUID) -> str:
 
 
 class RedisSessionStore:
-    def __init__(self, redis: Redis, ttl_seconds: int) -> None:
+    def __init__(self, redis: Redis, ttl_seconds: int, max_sessions: int) -> None:
         self._redis = redis
         self._ttl = ttl_seconds
+        self._max_sessions = max_sessions
         self._create = redis.register_script(_CREATE)
         self._rotate = redis.register_script(_ROTATE)
         self._revoke = redis.register_script(_REVOKE)
@@ -77,7 +92,7 @@ class RedisSessionStore:
     async def create(self, session_id: str, user_id: uuid.UUID, jti: str) -> None:
         await self._create(
             keys=[_session_key(session_id), _user_key(user_id)],
-            args=[str(user_id), jti, self._ttl, session_id],
+            args=[str(user_id), jti, self._ttl, session_id, self._max_sessions, _SESSION_PREFIX],
         )
 
     async def exists(self, session_id: str) -> bool:

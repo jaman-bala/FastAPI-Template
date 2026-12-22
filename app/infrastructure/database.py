@@ -14,7 +14,14 @@ def create_engine(settings: Settings) -> AsyncEngine:
         pool_size=settings.DB_POOL_SIZE,
         max_overflow=settings.DB_MAX_OVERFLOW,
         pool_pre_ping=True,
-        connect_args={"timeout": 5},
+        # Postgres сам отменяет запрос или ожидание блокировки дольше предела: иначе зависший
+        # запрос навсегда занял бы соединение пула
+        connect_args={
+            "timeout": 5,
+            "server_settings": {
+                "statement_timeout": str(settings.DB_STATEMENT_TIMEOUT_SECONDS * 1000)
+            },
+        },
         # Вне DEV параметры запросов (телефоны, хеши) не попадают в логи и тексты ошибок
         hide_parameters=settings.MODE != "DEV",
     )

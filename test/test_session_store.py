@@ -8,6 +8,7 @@ from app.infrastructure.session_store import RedisSessionStore
 from app.services.ports import RotationResult
 
 TTL = 1000
+MAX_SESSIONS = 3
 
 
 @pytest.fixture
@@ -18,7 +19,7 @@ def redis(app: FastAPI, clean_redis: None) -> Redis:
 
 @pytest.fixture
 def store(redis: Redis) -> RedisSessionStore:
-    return RedisSessionStore(redis, ttl_seconds=TTL)
+    return RedisSessionStore(redis, ttl_seconds=TTL, max_sessions=MAX_SESSIONS)
 
 
 async def test_create_sets_ttl_and_index(redis: Redis, store: RedisSessionStore) -> None:
@@ -97,3 +98,61 @@ async def test_create_removes_expired_sids(redis: Redis, store: RedisSessionStor
     await redis.zadd(user_key, {"stale": 1})
     await store.create("s1", user_id, "j1")
     assert await redis.zrange(user_key, 0, -1) == ["s1"]
+
+
+async def test_create_over_cap_evicts_oldest(redis: Redis, store: RedisSessionStore) -> None:
+    user_id = uuid.uuid4()
+    user_key = f"user_sessions:{user_id}"
+    for index in range(MAX_SESSIONS):
+        await store.create(f"s{index}", user_id, "j")
+    far = 10**10
+    await redis.zadd(user_key, {"s0": far, "s1": far + 1, "s2": far + 2})
+    await store.create("new", user_id, "j")
+    assert await redis.exists("session:s0") == 0
+    assert not await store.exists("s0")
+    assert await redis.zscore(user_key, "s0") is None
+    assert await redis.zcard(user_key) == MAX_SESSIONS
+    assert all([await store.exists(sid) for sid in ("s1", "s2", "new")])
+
+
+async def test_recently_rotated_session_survives_cap(
+    redis: Redis, store: RedisSessionStore
+) -> None:
+    user_id = uuid.uuid4()
+    user_key = f"user_sessions:{user_id}"
+    for index in range(MAX_SESSIONS):
+        await store.create(f"s{index}", user_id, f"j{index}")
+    far = 10**10
+    await redis.zadd(user_key, {"s0": far, "s1": far + 1, "s2": far + 2})
+    assert await store.rotate("s0", user_id, "j0", "j0-new") is RotationResult.OK
+    await redis.zadd(user_key, {"s0": far + 3})
+    await store.create("new", user_id, "j")
+    assert await store.exists("s0")
+    assert not await store.exists("s1")
+    assert set(await redis.zrange(user_key, 0, -1)) == {"s0", "s2", "new"}
+
+
+async def test_new_session_is_not_evicted_when_scores_tie(
+    redis: Redis, store: RedisSessionStore
+) -> None:
+    user_id = uuid.uuid4()
+    user_key = f"user_sessions:{user_id}"
+    for index in range(MAX_SESSIONS):
+        await store.create(f"s{index}", user_id, "j")
+    far = 10**10
+    await redis.zadd(user_key, {"s0": far, "s1": far, "s2": far})
+    await store.create("a-new", user_id, "j")
+    assert await store.exists("a-new")
+    assert await redis.zscore(user_key, "a-new") is not None
+    assert await redis.zcard(user_key) == MAX_SESSIONS
+
+
+async def test_cap_does_not_touch_other_user(redis: Redis, store: RedisSessionStore) -> None:
+    user_id, other_id = uuid.uuid4(), uuid.uuid4()
+    for index in range(MAX_SESSIONS):
+        await store.create(f"other{index}", other_id, "j")
+    for index in range(MAX_SESSIONS + 2):
+        await store.create(f"s{index}", user_id, "j")
+    assert await redis.zcard(f"user_sessions:{user_id}") == MAX_SESSIONS
+    assert await redis.zcard(f"user_sessions:{other_id}") == MAX_SESSIONS
+    assert all([await store.exists(f"other{index}") for index in range(MAX_SESSIONS)])

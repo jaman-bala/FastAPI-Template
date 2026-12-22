@@ -37,12 +37,10 @@ class FakeUsers:
         users = self.by_id.values()
         return next((user for user in users if login in (user.phone, user.email)), None)
 
-    async def add(self, entity: User) -> User:
-        entity.id = uuid.uuid4()
-        self.by_id[entity.id] = entity
-        return entity
-
     async def save(self, entity: User) -> User:
+        if entity.id is None:
+            entity.id = uuid.uuid4()
+        self.by_id[entity.id] = entity
         return entity
 
     async def get_for_update(self, id: uuid.UUID) -> User | None:

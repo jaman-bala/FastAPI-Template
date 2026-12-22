@@ -70,7 +70,9 @@ async def _create_superuser(settings: Settings, login: str, password: str) -> st
                 service = UserService(
                     users=SqlUserRepository(session),
                     sessions=RedisSessionStore(
-                        redis, ttl_seconds=settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60
+                        redis,
+                        ttl_seconds=settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
+                        max_sessions=settings.MAX_SESSIONS_PER_USER,
                     ),
                     passwords=Argon2PasswordHasher(),
                     limiter=RedisRateLimiter(redis),

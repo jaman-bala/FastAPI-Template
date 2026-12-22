@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     POSTGRES_DB: str = Field(description="Название базы данных")
     DB_POOL_SIZE: PositiveInt = Field(default=10, description="Размер пула соединений")
     DB_MAX_OVERFLOW: int = Field(default=10, ge=0, description="Соединения сверх пула")
+    DB_STATEMENT_TIMEOUT_SECONDS: PositiveInt = Field(
+        default=30, description="Предел времени одного SQL-запроса, с"
+    )
 
     REDIS_HOST: str = Field(description="Хост Redis")
     REDIS_PORT: int = Field(ge=1, le=65535, description="Порт Redis")
@@ -35,6 +38,9 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: SecretStr = Field(description="Секретный ключ для JWT")
     ACCESS_TOKEN_EXPIRE_MINUTES: PositiveInt = Field(description="Время жизни access token, мин")
     REFRESH_TOKEN_EXPIRE_DAYS: PositiveInt = Field(description="Время жизни refresh token, дни")
+    MAX_SESSIONS_PER_USER: PositiveInt = Field(
+        default=10, description="Сессий на одного пользователя"
+    )
 
     LOGIN_MAX_ATTEMPTS_PER_ACCOUNT: PositiveInt = Field(
         default=10, description="Попыток входа на один телефон или email за окно"

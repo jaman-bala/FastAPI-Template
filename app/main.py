@@ -85,7 +85,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # Долгоживущие объекты создаются один раз; сервис собирается на запрос
             # в app/api/dependencies.py
             app.state.session_store = RedisSessionStore(
-                redis, ttl_seconds=settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60
+                redis,
+                ttl_seconds=settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
+                max_sessions=settings.MAX_SESSIONS_PER_USER,
             )
             app.state.token_codec = JwtTokenCodec(settings)
             app.state.password_hasher = Argon2PasswordHasher()

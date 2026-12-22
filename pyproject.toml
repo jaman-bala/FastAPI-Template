@@ -3,6 +3,7 @@ name = "fastapi-template"
 version = "0.1.0"
 description = "Шаблон бэкенда на FastAPI: чистая архитектура, PostgreSQL, Redis, Alembic, SeaweedFS (S3)"
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.14"
 dependencies = [
     "aiobotocore>=3.10.0",
@@ -32,6 +33,7 @@ dev = [
     "pre-commit>=4.5.1",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
+    "pytest-cov>=7.1.0",
     "ruff>=0.17.7",
     "testcontainers[postgres,redis]>=4.15.0",
     "types-aiobotocore[s3]>=3.10.0",
@@ -64,6 +66,15 @@ asyncio_default_test_loop_scope = "session"
 testpaths = ["test"]
 # Проект не устанавливается как пакет: без этого тесты не найдут app
 pythonpath = ["."]
+
+# Покрытие только по запросу (uv run pytest --cov, так в CI): обычный прогон не замедляется
+[tool.coverage.run]
+source = ["app"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 95
+show_missing = true
 
 [tool.importlinter]
 root_package = "app"

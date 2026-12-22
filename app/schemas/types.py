@@ -11,6 +11,7 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
+from app.domain.login import is_email_login
 from app.domain.password_policy import MAX_PASSWORD_LENGTH
 from app.domain.phone import normalize_phone
 
@@ -62,7 +63,7 @@ INVALID_LOGIN_MESSAGE = (
 
 def _validate_login(value: str) -> str:
     try:
-        if "@" in value:
+        if is_email_login(value):
             return _EMAIL.validate_python(value)
         return normalize_phone(value)
     except ValueError:

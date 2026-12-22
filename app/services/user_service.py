@@ -12,6 +12,7 @@ from app.domain.exceptions import (
     UserNotFoundError,
     WrongPasswordError,
 )
+from app.domain.login import is_email_login
 from app.domain.password_policy import ensure_password_allowed
 from app.domain.permissions import get_permissions_by_role
 from app.domain.users import User
@@ -95,7 +96,7 @@ class UserService:
 
     async def create_superuser(self, login: str, password: str) -> User:
         """Для CLI: первый суперюзер создаётся без actor."""
-        is_email = "@" in login
+        is_email = is_email_login(login)
         new_user = NewUser(
             password=password,
             phone=None if is_email else login,
@@ -179,7 +180,7 @@ class UserService:
             last_name=new_user.last_name,
             middle_name=new_user.middle_name,
         )
-        return await self._users.add(user)
+        return await self._users.save(user)
 
     async def _lock_target(self, actor: User, id: uuid.UUID) -> User:
         """Права проверяются по заблокированной строке: параллельная смена роли цели не даст

@@ -41,12 +41,8 @@ class UserReader(Protocol):
 
 
 class UserRepository(UserReader, Protocol):
-    async def add(self, entity: User) -> User:
-        """Занятый телефон или email -> PhoneAlreadyExistsError, EmailAlreadyExistsError."""
-        ...
-
     async def save(self, entity: User) -> User:
-        """Записывает изменения в БД (flush), ошибки уникальности как у add."""
+        """Занятый телефон или email -> PhoneAlreadyExistsError, EmailAlreadyExistsError."""
         ...
 
     async def get_for_update(self, id: uuid.UUID) -> User | None:
@@ -60,8 +56,6 @@ class UserRepository(UserReader, Protocol):
 
 class NoteRepository(Protocol):
     async def get(self, id: uuid.UUID) -> Note | None: ...
-
-    async def add(self, entity: Note) -> Note: ...
 
     async def save(self, entity: Note) -> Note: ...
 

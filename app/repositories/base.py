@@ -36,13 +36,8 @@ class BaseRepository[T: Base]:
         )
         return await self.session.scalar(query)
 
-    async def add(self, entity: T) -> T:
-        self.session.add(entity)
-        await self._flush()
-        return entity
-
     async def save(self, entity: T) -> T:
-        """Записывает изменения объекта сессии в БД (без commit)."""
+        """Новый объект добавляет в сессию, загруженный записывает изменения; без commit."""
         self.session.add(entity)
         await self._flush()
         return entity

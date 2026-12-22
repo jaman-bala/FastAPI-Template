@@ -1,15 +1,18 @@
 import asyncio
+import time
 
 import pytest
+from conftest import make_settings
 from fastapi import APIRouter, FastAPI
 from httpx import AsyncClient
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.dependencies import SessionDep
 from app.domain.exceptions import AlreadyExistsError
 from app.domain.users import User
+from app.infrastructure.database import create_engine
 from app.repositories.user_repo import SqlUserRepository
 
 PHONE = "+996700000001"
@@ -19,13 +22,13 @@ router = APIRouter(prefix="/_test/db")
 
 @router.post("/commit")
 async def create_and_commit(session: SessionDep) -> dict[str, str]:
-    user = await SqlUserRepository(session).add(User(phone=PHONE, hashed_password="hash"))
+    user = await SqlUserRepository(session).save(User(phone=PHONE, hashed_password="hash"))
     return {"id": str(user.id)}
 
 
 @router.post("/rollback")
 async def create_and_fail(session: SessionDep) -> None:
-    await SqlUserRepository(session).add(User(phone=PHONE, hashed_password="hash"))
+    await SqlUserRepository(session).save(User(phone=PHONE, hashed_password="hash"))
     raise RuntimeError("fail after insert")
 
 
@@ -80,17 +83,17 @@ async def test_duplicate_phone_raises_already_exists(
     session_factory: async_sessionmaker[AsyncSession], clean_db: None
 ) -> None:
     async with session_factory.begin() as session:
-        await SqlUserRepository(session).add(User(phone=PHONE, hashed_password="hash"))
+        await SqlUserRepository(session).save(User(phone=PHONE, hashed_password="hash"))
     with pytest.raises(AlreadyExistsError):
         async with session_factory.begin() as session:
-            await SqlUserRepository(session).add(User(phone=PHONE, hashed_password="hash"))
+            await SqlUserRepository(session).save(User(phone=PHONE, hashed_password="hash"))
 
 
 async def test_updated_at_readable_after_update(
     session_factory: async_sessionmaker[AsyncSession], clean_db: None
 ) -> None:
     async with session_factory.begin() as session:
-        user = await SqlUserRepository(session).add(User(phone=PHONE, hashed_password="hash"))
+        user = await SqlUserRepository(session).save(User(phone=PHONE, hashed_password="hash"))
         created = user.updated_at
     # now() — время начала транзакции; пауза, чтобы новая транзакция дала другое значение
     await asyncio.sleep(0.01)
@@ -122,7 +125,7 @@ async def test_user_without_phone_and_email_rejected_by_db(
 ) -> None:
     with pytest.raises(IntegrityError, match="ck_users_login_present"):
         async with session_factory.begin() as session:
-            await SqlUserRepository(session).add(User(hashed_password="hash"))
+            await SqlUserRepository(session).save(User(hashed_password="hash"))
 
 
 async def test_get_by_login_picks_column(
@@ -130,8 +133,8 @@ async def test_get_by_login_picks_column(
 ) -> None:
     async with session_factory.begin() as session:
         repo = SqlUserRepository(session)
-        by_phone = await repo.add(User(phone=PHONE, hashed_password="hash"))
-        by_email = await repo.add(User(email="person@example.com", hashed_password="hash"))
+        by_phone = await repo.save(User(phone=PHONE, hashed_password="hash"))
+        by_email = await repo.save(User(email="person@example.com", hashed_password="hash"))
     async with session_factory() as session:
         repo = SqlUserRepository(session)
         found_by_phone = await repo.get_by_login(PHONE)
@@ -150,10 +153,23 @@ async def test_list_is_ordered_and_paginated(
     async with session_factory.begin() as session:
         repo = SqlUserRepository(session)
         for index in range(3):
-            await repo.add(User(phone=f"+99670000001{index}", hashed_password="hash"))
+            await repo.save(User(phone=f"+99670000001{index}", hashed_password="hash"))
     async with session_factory() as session:
         repo = SqlUserRepository(session)
         page = await repo.list(limit=2, offset=1)
         assert await repo.count() == 3
     assert len(page) == 2
     assert page[0].id < page[1].id
+
+
+async def test_statement_timeout_cancels_long_query(infrastructure: dict[str, str]) -> None:
+    engine = create_engine(make_settings(**infrastructure, DB_STATEMENT_TIMEOUT_SECONDS=1))
+    try:
+        started = time.monotonic()
+        with pytest.raises(DBAPIError) as exc_info:
+            async with engine.connect() as connection:
+                await connection.execute(text("SELECT pg_sleep(3)"))
+        assert time.monotonic() - started < 2.5
+        assert getattr(exc_info.value.orig, "sqlstate", None) == "57014"
+    finally:
+        await engine.dispose()

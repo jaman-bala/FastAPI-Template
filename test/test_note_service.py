@@ -24,12 +24,10 @@ class FakeNotes:
     async def get(self, id: uuid.UUID) -> Note | None:
         return self.by_id.get(id)
 
-    async def add(self, entity: Note) -> Note:
-        entity.id = uuid.uuid4()
-        self.by_id[entity.id] = entity
-        return entity
-
     async def save(self, entity: Note) -> Note:
+        if entity.id is None:
+            entity.id = uuid.uuid4()
+        self.by_id[entity.id] = entity
         return entity
 
     async def delete(self, entity: Note) -> None:
