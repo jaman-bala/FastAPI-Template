@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
+from app.domain.notes import Note
 from app.domain.users import User
 
 # Один текст на любой отказ по токену: причина не подсказывает атакующему, что не так
@@ -55,6 +56,22 @@ class UserRepository(UserReader, Protocol):
     async def count(self) -> int: ...
 
     async def list(self, limit: int, offset: int) -> Sequence[User]: ...
+
+
+class NoteRepository(Protocol):
+    async def get(self, id: uuid.UUID) -> Note | None: ...
+
+    async def add(self, entity: Note) -> Note: ...
+
+    async def save(self, entity: Note) -> Note: ...
+
+    async def delete(self, entity: Note) -> None: ...
+
+    async def list_by_owner(self, owner_id: uuid.UUID, limit: int, offset: int) -> Sequence[Note]:
+        """По возрастанию id: это порядок создания (UUIDv7)."""
+        ...
+
+    async def count_by_owner(self, owner_id: uuid.UUID) -> int: ...
 
 
 class TokenCodec(Protocol):

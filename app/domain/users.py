@@ -1,4 +1,4 @@
-from sqlalchemy import CheckConstraint, Enum, String
+from sqlalchemy import CheckConstraint, Enum, String, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.domain.base import Base
@@ -33,3 +33,4 @@ class User(Base):
         ),
         server_default=UserRole.USER.value,
     )
+    is_active: Mapped[bool] = mapped_column(server_default=true())

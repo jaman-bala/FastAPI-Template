@@ -90,7 +90,7 @@ async def read_me(user: CurrentUser, storage: FileStorageDep) -> UserResponse:
     return await user_response(user, storage)
 
 
-@router.patch("/me", responses=_responses(401, 409))
+@router.patch("/me", responses=_responses(401))
 async def update_me(
     body: ProfileUpdate, user: CurrentUser, service: UserServiceDep, storage: FileStorageDep
 ) -> UserResponse:

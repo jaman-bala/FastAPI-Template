@@ -1,7 +1,8 @@
 # FastAPI Template
 
 Шаблон бэкенда: FastAPI, PostgreSQL 18, Redis 8, SQLAlchemy 2.1 (async), Alembic, документация
-Scalar. Необязательные модули: SeaweedFS (S3) для аватаров и OTP по SMS. Нужны Python 3.14,
+Scalar. Необязательные модули: SeaweedFS (S3) для аватаров и OTP по SMS. Модуль заметок —
+образец того, как добавить свою сущность. Нужны Python 3.14,
 [uv](https://docs.astral.sh/uv/) и Docker.
 
 ## После копирования
@@ -15,6 +16,8 @@ Scalar. Необязательные модули: SeaweedFS (S3) для ава�
 3. **Выберите модули.** OTP по SMS ([OTP по SMS](#otp-по-sms-необязательно)) и хранилище файлов
    ([Аватары и файлы](#аватары-и-файлы-необязательно)) по умолчанию выключены. Не нужны совсем —
    удалите по спискам: [без OTP](#otp-не-нужен-совсем), [без файлов](#файлы-не-нужны-совсем).
+   Заметки (`/api/v1/notes`) — пример модуля: посмотрите, как он устроен
+   ([Как добавить модуль](#как-добавить-модуль)), и [удалите](#заметки-не-нужны-совсем).
 4. **Роли и права:** `UserRole` и `Permission` в `app/domain/enums.py`, какие права у роли —
    `ROLE_PERMISSIONS` в `app/domain/permissions.py` (см. [Пользователи и роли](#пользователи-и-роли)).
 5. **Перед продакшеном:**
@@ -34,7 +37,7 @@ app/
 ├── cli.py            # python -m app.cli create-superuser
 ├── api/              # HTTP: роутеры v1, зависимости, ошибки -> HTTP, middleware, /health, /docs
 ├── schemas/          # Pydantic: тела запросов и ответов, проверка полей
-├── services/         # сценарии (вход, пользователи, аватары, OTP); ports.py — интерфейсы
+├── services/         # сценарии (вход, пользователи, заметки, аватары, OTP); ports.py — интерфейсы
 ├── repositories/     # доступ к БД: BaseRepository и репозитории моделей
 ├── infrastructure/   # реализации интерфейсов: Redis, JWT, Argon2, S3, Pillow, SMS
 ├── domain/           # модели SQLAlchemy, роли и права, политика паролей, ошибки
@@ -51,7 +54,7 @@ docker/seaweedfs/     # ключи SeaweedFS для разработки
 ```bash
 uv sync
 cp .env.example .env                 # для разработки подходит без правок
-docker compose up -d                 # PostgreSQL и Redis
+docker compose up -d                 # PostgreSQL и Redis (остальное в профилях, см. Docker)
 uv run alembic upgrade head
 uv run python -m app.cli create-superuser   # первый суперюзер: логин (телефон или email) и пароль спросит
 uv run uvicorn app.main:app --reload
@@ -70,17 +73,20 @@ uv run uvicorn app.main:app --reload
 
 | Запрос | Тело | Ответ |
 |---|---|---|
-| `POST /login` | `{phone, password}` | `{access_token, refresh_token, token_type, expires_in}` |
+| `POST /login` | `{login, password}` | `{access_token, refresh_token, token_type, expires_in}` |
 | `POST /refresh` | `{refresh_token}` | новая пара токенов |
 | `POST /logout` | `{refresh_token}` | 204, завершает эту сессию (работает и с истёкшим access) |
 | `POST /logout-all` | заголовок `Authorization: Bearer <access>` | 204, завершает все сессии пользователя |
 
-Телефон в международном формате (`+996 700 000 001` тоже подходит), хранится в E.164.
+`login` — телефон или email: строка с `@` считается email, остальное телефоном. Телефон
+в международном формате (`+996 700 000 001` тоже подходит), хранится в E.164; email хранится
+в нижнем регистре. У пользователя есть хотя бы одно из двух.
 
 - **Ротация refresh.** Каждый `refresh` выдаёт новый refresh-токен, старый перестаёт действовать.
   Повтор старого токена считается кражей и завершает всю сессию. Клиент должен отправлять
   один refresh за раз: два параллельных запроса из разных вкладок тоже завершат сессию.
-- **Лимиты входа** по IP и по номеру (`LOGIN_*` в `.env`), сверх лимита ответ 429 с `Retry-After`.
+- **Лимиты входа** по IP и по логину (`LOGIN_*` в `.env`), сверх лимита ответ 429 с `Retry-After`.
+  Попытка считается до проверки пароля, успешный вход сбрасывает счётчик логина.
 - **За прокси** (nginx, балансировщик) запускайте uvicorn с `--proxy-headers` и укажите адрес прокси
   в `FORWARDED_ALLOW_IPS`. Иначе все клиенты будут с IP прокси и упрутся в один общий лимит.
   Заголовок `X-Forwarded-For` от недоверенных адресов игнорируется.
@@ -93,23 +99,24 @@ uv run uvicorn app.main:app --reload
 Первого суперюзера создаёт команда (дальше пользователей создают через API):
 
 ```bash
-uv run python -m app.cli create-superuser                    # телефон спросит
-uv run python -m app.cli create-superuser --phone +996700000001
+uv run python -m app.cli create-superuser                    # логин спросит
+uv run python -m app.cli create-superuser --login +996700000001
+uv run python -m app.cli create-superuser --login admin@example.com
 ```
 
 Пароль вводится только скрыто, с подтверждением: аргументом его передать нельзя, иначе он
 остался бы в истории shell и в списке процессов. Существующего пользователя команда не меняет:
-занятый телефон — ошибка.
+занятый телефон или email — ошибка.
 
 Эндпоинты `/api/v1/users`:
 
 | Запрос | Право | Что делает |
 |---|---|---|
-| `GET /me`, `PATCH /me` | любой вошедший | свой профиль: имена и email; телефон, роль и статус не меняются |
+| `GET /me`, `PATCH /me` | любой вошедший | свой профиль: меняются только имена; телефон, email, роль и статус — нет |
 | `POST /me/password` | любой вошедший | `{current_password, new_password}`, 204; завершает все сессии, включая текущую |
 | `POST /` | `users:create` | создать пользователя, 201 |
 | `GET /`, `GET /{id}` | `users:view` | список (`limit` 1..100, по умолчанию 20; `offset`) и один пользователь |
-| `PATCH /{id}` | `users:edit` | имена, email, телефон; смена телефона завершает все сессии |
+| `PATCH /{id}` | `users:edit` | имена, email, телефон; смена телефона или email завершает все сессии |
 | `PATCH /{id}/status` | `users:edit` | `{is_active}`; блокировка сразу завершает все сессии |
 | `POST /{id}/password` | `users:edit` | новый пароль, если пользователь забыл старый; завершает все сессии |
 | `PATCH /{id}/role` | `users:manage_roles` | `{role}` |
@@ -124,8 +131,8 @@ uv run python -m app.cli create-superuser --phone +996700000001
   право `users:manage_roles`. Иначе админ задал бы суперюзеру пароль и вошёл под ним.
 - Свои статус, роль и пароль через `/users/{id}` менять нельзя (свой пароль только через
   `/me/password`, с текущим). Поэтому суперюзер не может случайно лишить себя прав.
-- `PATCH` меняет только присланные поля; `null` очищает имя или email. Email хранится
-  в нижнем регистре.
+- `PATCH` меняет только присланные поля; `null` очищает имя, телефон или email. Очистить
+  и телефон, и email нельзя: 422 `login_required`. Email хранится в нижнем регистре.
 - Права берутся из роли в БД на каждом запросе: смена роли действует сразу, без нового входа.
 - Изменения пользователей пишутся в лог событиями `user_created`, `user_updated`,
   `user_status_changed`, `user_role_changed`, `user_password_set`, `user_password_changed`:
@@ -147,7 +154,8 @@ def upgrade() -> None:
 ```
 
 **Требования к паролю** (только для новых паролей, вход их не проверяет): от 12 до 128 символов,
-не меньше 5 разных символов, не из списка частых паролей, не номер телефона пользователя.
+не меньше 5 разных символов, не из списка частых паролей, не номер телефона пользователя,
+не его email и не часть email до `@`.
 Требований вида «заглавная, цифра, спецсимвол» нет намеренно: длина важнее. Список частых
 паролей маленький (около 60 очевидных вариантов в `app/domain/password_policy.py`), это не база
 утечек вроде Have I Been Pwned. Нарушение даёт 422 с `code: weak_password`.
@@ -224,7 +232,9 @@ if not await otp.verify(OtpPurpose.CONFIRM_PAYMENT, user.phone, code):
   Это цена защиты от накрутки SMS.
 - Лимиты попыток и одноразовость кода свои: протокол Никиты их не описывает.
 
-**OTP не нужен совсем.** Удалите файлы:
+### OTP не нужен совсем
+
+Удалите файлы:
 
 ```
 app/api/v1/password_reset.py
@@ -253,7 +263,18 @@ test/test_password_reset_api.py
 `OtpDeliveryError` (и их строки в `app/api/errors.py`), `mask_phone` в `app/domain/phone.py`, настройки
 `OTP_*` и `NIKITA_*` в `app/core/config.py`, `.env.example` и их тесты в `test/test_config.py`.
 
-## Аватары
+## Аватары и файлы (необязательно)
+
+Хранилище файлов по умолчанию выключено (`FILE_STORAGE=none`): эндпоинтов аватара нет (404,
+в `/docs` их нет), SeaweedFS не нужен, `avatar_url` в профиле всегда `null`. Чтобы включить,
+в `.env` нужны оба значения:
+
+```
+FILE_STORAGE=s3
+COMPOSE_PROFILES=files      # docker compose поднимет SeaweedFS и создаст бакет
+```
+
+С `FILE_STORAGE=s3` приложение не стартует без `SEAWEEDFS_ACCESS_KEY` и `SEAWEEDFS_SECRET_KEY`.
 
 Эндпоинты `/api/v1/users/me/avatar`, для любого вошедшего:
 
@@ -326,6 +347,179 @@ curl -X PUT http://localhost:8000/api/v1/users/me/avatar \
 (в логе `avatar_orphaned` или `background_task_failed`). На работу это не влияет, только место.
 Такие файлы находятся сравнением списка объектов бакета с `users.photo`.
 
+### Файлы не нужны совсем
+
+Удалите:
+
+```
+app/api/v1/avatars.py
+app/services/avatar_service.py
+app/infrastructure/storage.py
+app/infrastructure/image_processor.py
+test/test_avatar_api.py
+test/test_storage.py
+test/test_image_processor.py
+docker/seaweedfs/
+```
+
+И уберите ссылки на них:
+
+- `app/main.py`: функцию `file_storage_lifespan`, её импорты (`PillowImageProcessor`,
+  `create_file_storage`, `files_router`), строку `await stack.enter_async_context(file_storage_lifespan(...))`
+  и подключение `files_router`;
+- `app/api/v1/router.py`: `files_router` и импорт `avatars`;
+- `app/api/dependencies.py`: `get_avatar_service`, `AvatarServiceDep`, `get_file_storage`,
+  `FileStorageDep` и их импорты;
+- `app/api/v1/users.py`: параметр `storage` у `user_response` и `FileStorageDep` в обработчиках;
+  `avatar_url` в `UserResponse` (`app/schemas/users.py`);
+- `app/services/ports.py`: `FileStorage`, `ImageProcessor`;
+- `docker-compose.yml`: сервисы `seaweedfs`, `seaweedfs-init`, том `seaweedfs_data`, строку
+  `SEAWEEDFS_S3_ENDPOINT` в `x-app`;
+- `test/conftest.py`: фикстуру `seaweedfs`, функции для S3 (`s3_client`, `bucket_keys`,
+  `clear_bucket`, `_create_bucket_when_ready`) и `image_bytes`; проверки аватара в `test/test_docs.py`;
+- `pyproject.toml`: `aiobotocore`, `pillow`, `types-aiobotocore[s3]`, затем `uv lock`.
+
+Колонку `users.photo` уберите из модели `User` миграцией (`uv run alembic revision --autogenerate`).
+
+`TaskRunner` не удаляйте, если остаётся OTP: через него уходят SMS.
+
+По желанию: `FileTooLargeError`, `InvalidImageError`, `UploadTimeoutError`,
+`StorageUnavailableError` (и их строки в `app/api/errors.py`), настройки `FILE_STORAGE`,
+`MAX_FILE_SIZE_MB`, `SEAWEEDFS_*`, `AVATAR_URL_TTL_SECONDS` и проверку `validate_file_storage`
+в `app/core/config.py`, `.env.example` и их тесты в `test/test_config.py`.
+
+## Заметки (пример модуля)
+
+Личные заметки пользователя. Модуль нужен как образец: одна сущность со связью на `users`
+проходит через все слои. В настоящем проекте его заменяют своими сущностями.
+
+Эндпоинты `/api/v1/notes`, для любого вошедшего:
+
+| Запрос | Тело | Ответ |
+|---|---|---|
+| `POST /` | `{title, body}` (`body` необязателен) | 201, заметка |
+| `GET /` | — | список своих заметок в порядке создания (`limit` 1..100, по умолчанию 20; `offset`) |
+| `GET /{id}` | — | заметка |
+| `PATCH /{id}` | `{title, body}`, любое из полей | заметка; меняются только присланные поля, `null` поле не меняет |
+| `DELETE /{id}` | — | 204 |
+
+- `title` от 1 до 200 символов (пробелы по краям обрезаются), `body` до 10 000 символов.
+- Заметку видит только владелец. Чужая заметка отвечает 404 `note_not_found`, как и
+  несуществующая: по ответу нельзя узнать, есть ли заметка с таким id. Это правило действует
+  и для `admin`, и для `superuser`.
+- Проверка владельца живёт в `NoteService`, а не в роутере: любой новый эндпоинт или команда CLI,
+  которые пойдут через сервис, получат её автоматически.
+- В лог пишутся события `note_created`, `note_updated`, `note_deleted` с id пользователя и заметки.
+  Текста заметок в логе нет.
+- При удалении пользователя из БД его заметки удаляются (`ON DELETE CASCADE`).
+
+### Заметки не нужны совсем
+
+Удалите файлы:
+
+```
+app/domain/notes.py
+app/repositories/note_repo.py
+app/services/note_service.py
+app/schemas/notes.py
+app/api/v1/notes.py
+test/test_notes_api.py
+test/test_note_service.py
+```
+
+И уберите ссылки на них:
+
+- `app/domain/__init__.py`: импорт `Note`;
+- `app/domain/exceptions.py`: `NoteNotFoundError`;
+- `app/services/ports.py`: `NoteRepository` и импорт `Note`;
+- `app/api/dependencies.py`: `get_note_service`, `NoteServiceDep` и их импорты;
+- `app/api/v1/router.py`: подключение `notes.router` и импорт `notes`;
+- строку `note_not_found` в таблице раздела [Ошибки](#ошибки) и этот раздел.
+
+Миграция `create_notes` в `alembic/versions/` последняя в цепочке. Если базы с ней ещё нет,
+удалите файл миграции. Если она уже применена, оставьте файл и удалите таблицу новой миграцией
+(`uv run alembic revision --autogenerate -m "drop notes"`).
+
+## Как добавить модуль
+
+Порядок тот же, что у заметок: от домена наружу. Рядом с каждым шагом файл-образец.
+
+1. **Модель** — `app/domain/notes.py`. Наследуйте `Base` (даёт `id`, `created_at`, `updated_at`),
+   задайте `__tablename__`. Импортируйте модель в `app/domain/__init__.py`, иначе Alembic её не увидит.
+2. **Миграция** — `uv run alembic revision --autogenerate -m "create notes"`, прочитайте созданный
+   файл и примените: `uv run alembic upgrade head`. Изменения `CHECK` и переименования Alembic
+   не замечает, их пишут руками.
+3. **Ошибки** — `app/domain/exceptions.py`. Наследуйте готовый класс (`NotFoundError` → 404,
+   `AlreadyExistsError` → 409, `PermissionDeniedError` → 403) и задайте свой `code`: HTTP-код
+   подберётся по родителю. Новый HTTP-код добавляется одной строкой в `STATUS_BY_ERROR`
+   (`app/api/errors.py`). Впишите `code` в таблицу раздела [Ошибки](#ошибки).
+4. **Репозиторий** — `app/repositories/note_repo.py`: `class SqlXRepository(BaseRepository[X])`
+   с `model = X` и своими запросами. Для уникальных полей заполните `unique_errors` (имя
+   ограничения → класс ошибки), как в `app/repositories/user_repo.py`.
+5. **Порт** — `Protocol` в `app/services/ports.py` только с теми методами, которые нужны сервису.
+   Сервис зависит от порта, а не от репозитория.
+6. **Сервис** — `app/services/note_service.py`. Здесь правила и проверки по объекту («чужое
+   нельзя»). Сервис не импортирует FastAPI, Redis и прочее (проверяет `lint-imports`) и не делает
+   commit: только `flush` через репозиторий. В лог пишите события с id, без личных данных.
+7. **Схемы** — `app/schemas/notes.py`. Тела запросов наследуют `RequestModel` (неизвестное
+   поле даёт 422), ответ — `BaseModel` с `from_attributes=True`.
+8. **Зависимость** — `get_note_service` и `NoteServiceDep` в `app/api/dependencies.py`. Объекты
+   на всё время работы (клиенты внешних сервисов) создаются один раз в `lifespan` (`app/main.py`).
+9. **Роутер** — `app/api/v1/notes.py`, подключается в `app/api/v1/router.py`. Доступ: `CurrentUser`
+   (любой вошедший) или `Depends(require(Permission.X))` (см. [Пользователи и роли](#пользователи-и-роли)).
+   Роутер только переводит HTTP в вызов сервиса и обратно.
+10. **Тесты** — `test/test_notes_api.py` через HTTP на настоящей БД: успешные случаи, чужой объект,
+    запрос без токена, валидация. То, что неудобно проверять через HTTP (например, содержимое лога),
+    — на сервисе с поддельным репозиторием, как `test/test_note_service.py`. Таблицу без внешнего
+    ключа на `users` добавьте в `TRUNCATE` фикстуры `clean_db` (`test/conftest.py`) и в очистку
+    `test/test_cli.py`.
+11. **[Проверки](#проверки)** перед коммитом.
+
+**Транзакции.** `SessionDep` открывает сессию на запрос, делает commit после обработчика
+и rollback при исключении. Поэтому сервис и репозиторий только пишут в сессию (`flush`), а один
+запрос — одна транзакция. Действия во внешних системах, которые нельзя откатить (удаление файла,
+отправка SMS), запускайте после commit через `TaskRunner`, как в `app/api/v1/avatars.py`.
+
+**Блокировки.** Если правило проверяется по состоянию строки, а потом строка меняется, читайте её
+через `get_for_update`, как `UserService._lock_target`: иначе параллельный запрос изменит строку
+между проверкой и записью.
+
+## Docker
+
+`docker-compose.yml` — инфраструктура для разработки: все порты слушают только `127.0.0.1`.
+`docker compose up -d` поднимает только PostgreSQL и Redis, остальное включается профилями
+(`COMPOSE_PROFILES` в `.env` через запятую или `--profile`):
+
+| Профиль | Что поднимает |
+|---|---|
+| (без профиля) | PostgreSQL, Redis |
+| `files` | SeaweedFS и одноразовый `seaweedfs-init`, который создаёт бакет |
+| `app` | одноразовый `migrate` (`alembic upgrade head`) и приложение на `127.0.0.1:${APP_PORT}` |
+
+```bash
+docker compose --profile app up -d --build                        # приложение в контейнере
+docker compose --profile app run --rm app python -m app.cli create-superuser
+```
+
+Приложение стартует только после успешного `migrate`. Внутри сети compose адреса PostgreSQL,
+Redis и SeaweedFS подставляются вместо `localhost` из `.env`; `SEAWEEDFS_PUBLIC_URL` остаётся
+как в `.env`, потому что по нему ходят клиенты, а не приложение.
+
+**Образ** (`Dockerfile`): сборка в два этапа, в итоговом образе только виртуальное окружение
+и код, без uv и dev-зависимостей; процесс работает от пользователя `app`, не от root;
+`HEALTHCHECK` опрашивает `/health/live`.
+
+**В продакшене:**
+
+- **Миграции отдельным шагом** до запуска новой версии, одним процессом:
+  `docker run --rm --env-file .env <образ> alembic upgrade head`. Приложение при старте миграции
+  не применяет: несколько экземпляров запустили бы их одновременно.
+- **`WEB_CONCURRENCY`** — число процессов uvicorn. У каждого процесса свой пул: всего соединений
+  с PostgreSQL до `WEB_CONCURRENCY × (DB_POOL_SIZE + DB_MAX_OVERFLOW)` на экземпляр.
+- **`FORWARDED_ALLOW_IPS`** — адрес прокси, которому uvicorn верит в `X-Forwarded-For`
+  (см. [Авторизация](#авторизация)). Без него все клиенты приходят с адреса прокси.
+- Секреты передавайте окружением, а не файлом `.env` внутри образа: `.env` в образ не попадает.
+
 ## Ошибки
 
 Все ошибки приходят в одном формате (схемы `ErrorResponse` и `ValidationErrorResponse` в `/docs`):
@@ -346,15 +540,17 @@ curl -X PUT http://localhost:8000/api/v1/users/me/avatar \
 | `code` | HTTP | Что значит / что делать фронтенду |
 |---|---|---|
 | `validation_error` | 422 | Неверные поля запроса. Подсветить поля из `errors[].loc`, текст выбрать по `errors[].type` (`invalid_phone`, `missing`, `extra_forbidden`, `string_too_long`, ...) |
+| `login_required` | 422 | У пользователя не осталось бы ни телефона, ни email (тело без `errors`). Оставить хотя бы одно |
 | `weak_password` | 422 | Новый пароль не прошёл требования (тело без `errors`). Показать требования из раздела «Пользователи и роли» |
 | `wrong_current_password` | 400 | Неверный текущий пароль при смене своего. Сессия жива, разлогинивать не нужно |
 | `invalid_otp` | 400 | Код из SMS неверный, истёк, не запрашивался или попытки кончились. Предложить запросить новый код |
-| `invalid_credentials` | 401 | Неверный телефон или пароль. Показать «неверный логин или пароль» |
+| `invalid_credentials` | 401 | Неверный логин (телефон или email) или пароль. Показать «неверный логин или пароль» |
 | `authentication_failed` | 401 | Нет токена, он истёк или отозван. Один раз вызвать `/refresh`, при неудаче отправить на вход |
 | `permission_denied` | 403 | Не хватает прав. Показать «нет доступа», повтор не поможет |
 | `not_found` | 404 | Нет такого объекта или адреса |
 | `upload_timeout` | 408 | Файл не передан за 60 секунд. Повторить на более быстрой сети |
 | `user_not_found` | 404 | Нет пользователя с таким id |
+| `note_not_found` | 404 | Нет заметки с таким id или она чужая |
 | `bad_request` | 400 | Клиент оборвал загрузку аватара. Ответ обычно уже никто не читает |
 | `method_not_allowed` | 405 | Метод не поддерживается (ошибка в клиенте), допустимые в заголовке `Allow` |
 | `already_exists` | 409 | Объект с такими данными уже есть |

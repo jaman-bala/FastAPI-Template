@@ -33,7 +33,7 @@ def _keep_test_logging(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def database(infrastructure: dict[str, str]) -> Iterator[None]:
     yield
-    asyncio.run(_execute("TRUNCATE users"))
+    asyncio.run(_execute("TRUNCATE users CASCADE"))
 
 
 async def _execute(statement: str) -> None:

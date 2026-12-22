@@ -2,7 +2,7 @@ from typing import Any
 
 from fastapi import APIRouter
 
-from app.api.v1 import auth, avatars, password_reset, users
+from app.api.v1 import auth, avatars, notes, password_reset, users
 from app.schemas.errors import ErrorResponse, ValidationErrorResponse
 
 COMMON_RESPONSES: dict[int | str, dict[str, Any]] = {
@@ -14,6 +14,7 @@ COMMON_RESPONSES: dict[int | str, dict[str, Any]] = {
 router = APIRouter(prefix="/api/v1", responses=COMMON_RESPONSES)
 router.include_router(auth.router)
 router.include_router(users.router)
+router.include_router(notes.router)
 
 # Подключает create_app, только если OTP включён: иначе эндпоинтов нет и в документации
 otp_router = APIRouter(prefix="/api/v1", responses=COMMON_RESPONSES)

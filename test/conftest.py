@@ -110,7 +110,7 @@ def session_factory(app: FastAPI) -> async_sessionmaker[AsyncSession]:
 async def clean_db(session_factory: async_sessionmaker[AsyncSession]) -> AsyncIterator[None]:
     yield
     async with session_factory.begin() as session:
-        await session.execute(text("TRUNCATE users"))
+        await session.execute(text("TRUNCATE users CASCADE"))
 
 
 @pytest.fixture

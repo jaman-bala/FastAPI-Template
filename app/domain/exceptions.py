@@ -40,6 +40,10 @@ class UserNotFoundError(NotFoundError):
     code = "user_not_found"
 
 
+class NoteNotFoundError(NotFoundError):
+    code = "note_not_found"
+
+
 class PhoneAlreadyExistsError(AlreadyExistsError):
     code = "phone_already_exists"
 

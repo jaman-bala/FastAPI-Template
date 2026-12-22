@@ -12,9 +12,11 @@ from app.domain.exceptions import AuthenticationError, PermissionDeniedError
 from app.domain.permissions import get_permissions_by_role
 from app.domain.users import User
 from app.infrastructure.task_runner import TaskRunner
+from app.repositories.note_repo import SqlNoteRepository
 from app.repositories.user_repo import SqlUserRepository
 from app.services.auth_service import AuthService, LoginLimits, Principal
 from app.services.avatar_service import AvatarService
+from app.services.note_service import NoteService
 from app.services.password_reset_service import PasswordResetService
 from app.services.ports import FileStorage
 from app.services.user_service import UserService
@@ -107,6 +109,13 @@ def get_avatar_service(request: Request, session: SessionDep) -> AvatarService:
 
 
 AvatarServiceDep = Annotated[AvatarService, Depends(get_avatar_service)]
+
+
+def get_note_service(session: SessionDep) -> NoteService:
+    return NoteService(notes=SqlNoteRepository(session))
+
+
+NoteServiceDep = Annotated[NoteService, Depends(get_note_service)]
 
 
 def get_file_storage(request: Request) -> FileStorage | None:
