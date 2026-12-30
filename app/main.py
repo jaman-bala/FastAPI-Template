@@ -9,10 +9,11 @@ from app.api import docs, health
 from app.api.errors import register_exception_handlers
 from app.api.middleware import (
     REQUEST_ID_HEADER,
+    BodySizeLimitMiddleware,
     RequestContextMiddleware,
     UnhandledErrorMiddleware,
 )
-from app.api.v1.router import files_router, otp_router
+from app.api.v1.router import UPLOAD_PATHS, files_router, otp_router
 from app.api.v1.router import router as v1_router
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
@@ -114,9 +115,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     register_exception_handlers(app)
 
-    # Порядок снаружи внутрь: RequestContext -> CORS -> UnhandledError (add_middleware кладёт
-    # новый слой снаружи). RequestContext видит все запросы, включая отклонённые CORS;
-    # UnhandledError внутри CORS, чтобы ответ 500 получил CORS-заголовки
+    # Порядок снаружи внутрь: RequestContext -> CORS -> UnhandledError -> BodySizeLimit
+    # (add_middleware кладёт новый слой снаружи). RequestContext видит все запросы, включая
+    # отклонённые CORS; UnhandledError внутри CORS, чтобы ответ 500 получил CORS-заголовки;
+    # BodySizeLimit только бросает исключение, ответ 413 строит обработчик ошибок внутри него
+    app.add_middleware(
+        BodySizeLimitMiddleware,
+        max_bytes=settings.MAX_REQUEST_BODY_KB * 1024,
+        exempt_paths=UPLOAD_PATHS if settings.FILE_STORAGE != "none" else frozenset(),
+    )
     app.add_middleware(UnhandledErrorMiddleware)
     app.add_middleware(
         CORSMiddleware,

@@ -213,6 +213,20 @@ async def test_too_large_chunked_body_without_content_length(
     assert await bucket_keys(avatar_settings) == set()
 
 
+async def test_avatar_upload_is_not_limited_by_body_limit(
+    avatar_settings: Settings, user: User, clean_redis: None
+) -> None:
+    # Здесь MAX_FILE_SIZE_MB равен общему лимиту по умолчанию, поэтому общий уменьшаем
+    small_limit = avatar_settings.model_copy(update={"MAX_REQUEST_BODY_KB": 1})
+    async with _started_app(small_limit) as application:
+        transport = ASGITransport(app=application, raise_app_exceptions=False)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            response = await _upload(client, await _headers(client), b"\x00" * 2048)
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "invalid_image"
+
+
 async def test_slow_upload_times_out(
     avatar_client: AsyncClient, user: User, monkeypatch: pytest.MonkeyPatch
 ) -> None:

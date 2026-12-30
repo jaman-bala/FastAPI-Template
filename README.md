@@ -367,9 +367,10 @@ docker/seaweedfs/
 И уберите ссылки на них:
 
 - `app/main.py`: функцию `file_storage_lifespan`, её импорты (`PillowImageProcessor`,
-  `create_file_storage`, `files_router`), строку `await stack.enter_async_context(file_storage_lifespan(...))`
-  и подключение `files_router`;
-- `app/api/v1/router.py`: `files_router` и импорт `avatars`;
+  `create_file_storage`, `files_router`, `UPLOAD_PATHS`), строку
+  `await stack.enter_async_context(file_storage_lifespan(...))`, подключение `files_router`
+  и аргумент `exempt_paths` у `BodySizeLimitMiddleware`;
+- `app/api/v1/router.py`: `files_router`, `UPLOAD_PATHS` и импорт `avatars`;
 - `app/api/dependencies.py`: `get_avatar_service`, `AvatarServiceDep`, `get_file_storage`,
   `FileStorageDep` и их импорты;
 - `app/api/v1/users.py`: параметр `storage` у `user_response` и `FileStorageDep` в обработчиках;
@@ -491,6 +492,11 @@ test/test_note_service.py
 вечно. Клиент получает 500 `internal_error`, в логе traceback: такой запрос нужно чинить (индекс,
 пагинация), а не поднимать лимит. Миграций лимит не касается.
 
+**Размер запроса.** Тело больше `MAX_REQUEST_BODY_KB` (по умолчанию 1024 KB) получает 413
+`content_too_large`: FastAPI читает тело в память до проверки токена. Загрузка файлов под этот
+лимит не попадает, у неё свой: путь нового эндпоинта загрузки добавьте в `UPLOAD_PATHS`
+(`app/api/v1/router.py`) и ограничьте размер в обработчике, как в `app/api/v1/avatars.py`.
+
 ## Известные компромиссы архитектуры
 
 Шаблон следует чистой архитектуре там, где это окупается, и отступает от неё в трёх местах.
@@ -590,6 +596,7 @@ Redis и SeaweedFS подставляются вместо `localhost` из `.en
 | `already_exists` | 409 | Объект с такими данными уже есть |
 | `phone_already_exists` | 409 | Телефон занят другим пользователем |
 | `email_already_exists` | 409 | Email занят другим пользователем |
+| `content_too_large` | 413 | Тело запроса больше `MAX_REQUEST_BODY_KB`. Уменьшить запрос, повтор не поможет |
 | `file_too_large` | 413 | Файл больше `MAX_FILE_SIZE_MB`. Уменьшить снимок на устройстве и повторить |
 | `invalid_image` | 422 | Пустое тело, не JPEG/PNG/WebP, файл повреждён или больше 25 мегапикселей. Предложить другой файл |
 | `rate_limited` | 429 | Слишком много попыток. Повторить не раньше, чем через `Retry-After` секунд |

@@ -54,6 +54,10 @@ class Settings(BaseSettings):
         default=["http://localhost:5173", "http://localhost:8080"],
         description="Разрешенные CORS origins",
     )
+    MAX_REQUEST_BODY_KB: PositiveInt = Field(
+        default=1024,
+        description="Максимальный размер тела запроса, KB (кроме загрузки файлов)",
+    )
 
     FILE_STORAGE: Literal["none", "s3"] = Field(
         default="none", description="Хранилище файлов: none (выключено), s3 (SeaweedFS)"

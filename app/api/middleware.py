@@ -4,6 +4,7 @@ import uuid
 
 import structlog
 from starlette.datastructures import MutableHeaders
+from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.errors import error_response
@@ -117,3 +118,59 @@ class UnhandledErrorMiddleware:
             request_id: str | None = scope.get("state", {}).get("request_id")
             response = error_response(500, "Internal server error", "internal_error", request_id)
             await response(scope, receive, send)
+
+
+class BodySizeLimitMiddleware:
+    """Тело больше лимита -> 413 в нашем формате.
+
+    FastAPI читает тело целиком до зависимостей, то есть до проверки токена и лимитов запросов:
+    без ограничения клиент без токена может занять всю память. Встроенный max_body_size не
+    подходит: при большом Content-Length он подменяет ответ обработчика своим 413 в text/plain,
+    а не ErrorResponse. Поэтому исключение бросает receive, а ответ строит обработчик ошибок.
+    """
+
+    def __init__(
+        self, app: ASGIApp, max_bytes: int, exempt_paths: frozenset[str] = frozenset()
+    ) -> None:
+        self.app = app
+        self.max_bytes = max_bytes
+        self.exempt_paths = exempt_paths
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        # Точное сравнение: по префиксу лимит обошли бы и соседние пути (/avatar-something)
+        if scope["type"] != "http" or scope["path"] in self.exempt_paths:
+            await self.app(scope, receive, send)
+            return
+
+        declared = self._declared_size(scope)
+        received = 0
+
+        async def receive_wrapper() -> Message:
+            nonlocal received
+            if declared is not None and declared > self.max_bytes:
+                raise self._too_large()
+            message = await receive()
+            if message["type"] == "http.request":
+                # Content-Length может отсутствовать (chunked) или врать
+                received += len(message.get("body", b""))
+                if received > self.max_bytes:
+                    raise self._too_large()
+            return message
+
+        await self.app(scope, receive_wrapper, send)
+
+    def _too_large(self) -> HTTPException:
+        return HTTPException(
+            status_code=413,
+            detail=f"Request body is too large, maximum {self.max_bytes // 1024} KB",
+        )
+
+    @staticmethod
+    def _declared_size(scope: Scope) -> int | None:
+        for name, value in scope["headers"]:
+            if name == b"content-length":
+                try:
+                    return int(value)
+                except ValueError:
+                    return None
+        return None
